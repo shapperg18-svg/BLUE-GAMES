@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Totem Click</title>
+<meta name="claude:search" content="A reaction game with a blocky 32-slot inventory. A totem appears in a random slot and you click it as fast as you can for 10 to 60 seconds. Earn coins to unlock totem skins in a shop. Pixel-style aim trainer.">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#8fb4c9;--panel:#c3c3bd;--hi:#f4f4ee;--lo:#55554f;--slot:#8a8a84;--ink:#24241f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#17202b;--panel:#4a4a46;--hi:#77776f;--lo:#1c1c19;--slot:#32322e;--ink:#f1f1e8}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#17202b;--panel:#4a4a46;--hi:#77776f;--lo:#1c1c19;--slot:#32322e;--ink:#f1f1e8}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;min-height:90vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font-family:'Pixelify Sans',monospace;padding:12px}
+main{width:min(100%,560px);background:var(--panel);padding:14px;border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi)}
+h1{margin:0 0 8px;font-size:1.7rem}
+.stats{display:flex;justify-content:space-between;margin-bottom:10px;font-size:1.1rem}
+#grid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
+.slot{aspect-ratio:1;padding:3px;background:var(--slot);border:3px solid;border-color:var(--lo) var(--hi) var(--hi) var(--lo);cursor:pointer;touch-action:manipulation}
+.slot:hover{filter:brightness(1.2)}
+.slot svg{width:100%;height:100%;display:block;pointer-events:none}
+#start{margin-top:12px;width:100%;font:700 1.2rem 'Pixelify Sans',monospace;padding:10px;background:var(--slot);color:var(--ink);border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);cursor:pointer}
+#msg{min-height:1.4em;margin:8px 0 0;text-align:center}
+#pop{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px;z-index:5}
+#pop[hidden]{display:none}
+#pop div{width:min(100%,340px);background:var(--panel);padding:18px;text-align:center;border:4px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi)}
+#pop h2,#pop p{margin:6px 0}
+#rank{font-size:1.5rem;font-weight:700}
+#skins [aria-pressed="true"]{outline:3px solid var(--ink)}
+.card{text-align:center;padding:4px;background:var(--panel);border:3px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);font-size:.9rem}
+.card.on{outline:4px solid #2fbf4a}
+.card .pic{width:56px;height:56px;margin:auto}
+.card .pic>*{width:100%;height:100%}
+.card button{font:inherit;width:100%;margin-top:3px;background:var(--slot);color:var(--ink);border:2px solid var(--lo);cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<header style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1>Totem Click</h1><b style="font-size:1.3rem;white-space:nowrap" aria-label="Coin balance">🪙 <span id="coins">0</span></b></header>
+<div class="stats"><span>Score <b id="score">0</b></span><span>Time <b id="time">25</b></span><span>Best <b id="best">0</b></span></div>
+<label style="display:block;margin-bottom:10px">Game time <select id="len" style="font:inherit;padding:4px;background:var(--slot);color:var(--ink)"><option value="10">10 sec</option><option value="25" selected>25 sec</option><option value="40">40 sec</option><option value="60">1 min</option></select></label>
+<details id="picker" style="margin-bottom:10px"><summary style="cursor:pointer;margin-bottom:4px">Totem Shop</summary>
+<p id="shopMsg" aria-live="polite" style="margin:4px 0">Earn 1 coin for each totem you click.</p>
+<div id="skins" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px"></div></details>
+<div id="grid"></div>
+<label style="display:block;margin-top:10px;text-align:center"><input type="checkbox" id="music" checked> 🎵 Music: Ode to Joy (Beethoven)</label>
+<button id="start">Start game</button>
+<p id="msg" aria-live="polite">Click the totem. A wrong slot ends the game.</p>
+<p id="speed" style="text-align:center;margin:4px 0">Last click: none yet</p>
+<p id="history" style="text-align:center;margin:4px 0"></p>
+</main>
+<div id="pop" role="dialog" aria-modal="true" aria-labelledby="popTitle" hidden><div>
+<h2 id="popTitle">Time’s up!</h2>
+<p id="sc" style="font-size:2rem;font-weight:700"></p>
+<p id="rank"></p>
+<p id="result"></p>
+<button id="close" class="slot" style="aspect-ratio:auto;font:700 1.1rem 'Pixelify Sans',monospace;color:var(--ink);padding:8px 20px">Close</button>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+// name, outline, body, light, shade, eye, wing, wing edge, wing shape, crown shape
+const idols=[
+['Gold','#6b4308','#f2b92c','#ffe680','#c98a12','#2dff9a','#c9fff0','#1f7d6a','M11 17H8V15H5V13H3V10H2V5H4V8H6V10H9V12H11Z','M15 1h2v6h-2zM11 3h2v4h-2zM19 3h2v4h-2z'],
+['Emerald','#0d4a2a','#27b865','#9dffc4','#178046','#fff36b','#d9ff9c','#4d8a1d','M11 18H7V16H4V13H2V10H5V11H8V13H11Z','M12 3h2v2h1V2h2v3h1V3h2v4h-8z'],
+['Ice','#1d4f86','#8fd8ff','#ffffff','#56a6dd','#1f4bff','#e8fbff','#4f8fc4','M11 17H9V15H7V13H5V11H3V9H1V6H4V8H7V10H9V12H11Z','M15 0h2v7h-2zM12 4h2v3h-2zM18 4h2v3h-2z'],
+['Fire','#6e1405','#e8491d','#ffb13b','#a62a0c','#fff7a8','#ffc14d','#b33a0a','M11 18H8V16H6V14H4V11H2V3H4V7H6V4H8V10H11Z','M11 2h2v2h2V1h2v3h2V2h2v5H11z'],
+['Shadow','#120c22','#453466','#7a63ab','#2b2043','#ff4df0','#6a4a9c','#1a1030','M11 14H8V12H5V10H1V13H3V16H5V14H7V17H11Z','M10 2h2v3h2v2h-4zM22 2h-2v3h-2v2h4z'],
+['Ocean','#063e4a','#16a3a8','#8ff5e6','#0d7078','#ffffff','#7fe9ff','#12688c','M11 18H7V16H4V13H2V10H5V11H8V13H11Z','M11 4h2v3h-2zM13 2h3v2h-3zM16 4h3v3h-3z'],
+['Stone','#2e2e2b','#8e8e86','#c9c9bf','#65655e','#ffb02e','#a9a99f','#46463f','M11 14H8V12H5V10H1V13H3V16H5V14H7V17H11Z','M11 3h10v4H11z'],
+['Storm','#1f2352','#5663c9','#aab4ff','#39439a','#fff23d','#fff6a3','#a58a00','M11 18H8V16H6V14H4V11H2V3H4V7H6V4H8V10H11Z','M17 0h3l-3 3h2l-5 4 2-4h-2z'],
+['Blossom','#6e1f4c','#f08ab8','#ffd1e6','#c25a8a','#ffffff','#ffc2dd','#a83f70','M11 17H8V15H5V13H3V10H2V5H4V8H6V10H9V12H11Z','M15 1h2v2h2v2h-2v2h-2V5h-2V3h2z'],
+['Sun','#7a3b00','#ffcf33','#fff3a8','#e09a00','#ff5a36','#ffe066','#c46a00','M11 17H9V15H7V13H5V11H3V9H1V6H4V8H7V10H9V12H11Z','M15 0h2v3h-2zM10 2h2v2h-2zM20 2h2v2h-2zM12 4h8v3h-8z'],
+['Moon','#232c45','#aab6cf','#eef3ff','#7885a3','#7de3ff','#d5def5','#53628a','M11 18H7V16H4V13H2V10H5V11H8V13H11Z','M12 1h3v2h-1v2h4V3h-1V1h3v2h1v3h-2v1h-6V6h-2V3h1z'],
+['Crystal','#3b1466','#b36bff','#e9ccff','#8440cc','#5dffe0','#d8b0ff','#6b2bb0','M11 17H9V15H7V13H5V11H3V9H1V6H4V8H7V10H9V12H11Z','M15 0h2v2h1v5h-4V2h1zM10 3h2v4h-2zM20 3h2v4h-2z']];
+let pick=0;
+try{const p=+localStorage.getItem('totemSkin');if(idols[p])pick=p}catch(e){}
+try{localStorage.removeItem('totemPng')}catch(e){}
+function art([n,o,c,l,d,eye,wc,we,wp,crown]){
+  const wing='<path fill="'+wc+'" stroke="'+we+'" d="'+wp+'"/>';
+  return '<svg viewBox="0 0 32 32" shape-rendering="crispEdges" style="filter:drop-shadow(0 0 3px '+eye+')">'+wing+'<g transform="matrix(-1 0 0 1 32 0)">'+wing+'</g><path fill="'+o+'" d="M10 6h12v7h-2v2h1v3h2v7h-2v2H11v-2H9v-7h2v-3h1v-2h-2z"/><path fill="'+c+'" d="'+crown+'M11 7h10v5H11zM13 13h6v5h-6zM11 18h10v7H11z"/><path fill="'+l+'" d="M11 7h10v1H11zM11 8h1v3h-1zM11 18h2v6h-2z"/><path fill="'+d+'" d="M20 8h1v4h-1zM19 19h2v6h-2zM13 15h6v1h-6z"/><path fill="'+o+'" d="M12 8h4v4h-4zM17 8h4v4h-4z"/><path fill="'+eye+'" d="M13 9h2v2h-2zM18 9h2v2h-2zM15 19h2v1h1v3h-1v1h-2v-1h-1v-3h1z"/><path fill="#5b5470" d="M10 27h12v2h2v2H8v-2h2z"/></svg>';
+}
+let totem=art(idols[pick]);
+let pos=-1,score=0,time=30,timer=null,best=0,shown=0,times=[];
+const secs=ms=>(ms/1000).toFixed(2)+' s';
+let dur=25,wrong=false,tick;
+function loadBest(){dur=+$('len').value;best=0;try{best=+localStorage.getItem('totemBest'+dur)||0}catch(e){}$('best').textContent=best;$('time').textContent=dur}
+$('len').onchange=loadBest;loadBest();
+const slots=Array.from({length:32},(_,i)=>{
+  const b=document.createElement('button');
+  b.className='slot';b.setAttribute('aria-label','Slot '+(i+1));
+  b.onpointerdown=()=>hit(i);
+  b.onclick=e=>{if(e.detail===0)hit(i)};
+  $('grid').appendChild(b);return b;
+});
+const prices=[0,100,100,100,200,200,200,350,350,350,500,500];
+let coins=0,owned=[0];
+try{coins=Math.max(0,parseInt(localStorage.getItem('totemCoins'),10)||0)}catch(e){}
+try{const o=JSON.parse(localStorage.getItem('totemOwned'));if(Array.isArray(o))owned=[...new Set([0,...o])]}catch(e){}
+if(!owned.includes(pick)){pick=0;totem=art(idols[0])}
+function saveShop(){
+  $('coins').textContent=coins;
+  try{localStorage.setItem('totemCoins',coins);localStorage.setItem('totemOwned',JSON.stringify(owned))}catch(e){}
+}
+function choose(i){
+  if(!owned.includes(i))return;
+  pick=i;totem=art(idols[i]);
+  if(pos>=0)slots[pos].innerHTML=totem;
+  try{localStorage.setItem('totemSkin',i)}catch(e){}
+  renderShop();$('picker').open=false;
+}
+function buy(i){
+  if(owned.includes(i))return;
+  if(coins<prices[i]){$('shopMsg').textContent='You need '+(prices[i]-coins)+' more coins for '+idols[i][0]+'.';return}
+  coins-=prices[i];owned.push(i);saveShop();renderShop();
+  $('shopMsg').textContent=idols[i][0]+' unlocked. Press Equip to use it.';
+}
+function renderShop(){
+  const list=idols.map((d,i)=>[i,art(d),d[0]]);
+  $('skins').textContent='';
+  for(const [i,img,name] of list){
+    const has=owned.includes(i),c=document.createElement('div'),b=document.createElement('button');
+    c.className='card'+(i===pick?' on':'');
+    c.innerHTML='<div class="pic">'+img+'</div><div>'+name+'</div><div>'+(has?(i?'Unlocked':'Free'):'\uD83D\uDD12 \uD83E\uDE99 '+prices[i])+'</div>';
+    b.textContent=has?(i===pick?'Equipped':'Equip'):'Buy';
+    b.disabled=i===pick;
+    b.onclick=()=>has?choose(i):buy(i);
+    c.appendChild(b);$('skins').appendChild(c);
+  }
+}
+saveShop();renderShop();
+function spawn(){
+  let n;do{n=Math.floor(Math.random()*32)}while(n===pos);
+  if(pos>=0){slots[pos].innerHTML='';slots[pos].setAttribute('aria-label','Slot '+(pos+1))}
+  pos=n;shown=performance.now();slots[n].innerHTML=totem;slots[n].setAttribute('aria-label','Totem, slot '+(n+1));
+}
+function hit(i){
+  if(!timer)return;
+  if(i===pos){const d=performance.now()-shown;times.push(d);$('speed').textContent='Last click: '+secs(d);score++;coins++;saveShop();spawn()}else{wrong=true;tick();return}
+  $('score').textContent=score;
+}
+$('start').onclick=()=>{
+  clearInterval(timer);loadBest();$('len').disabled=true;playMusic();score=0;time=dur;times=[];$('speed').textContent='Last click: none yet';
+  $('score').textContent=0;$('time').textContent=dur;$('msg').textContent='Go!';
+  $('start').textContent='Restart';
+  wrong=false;timer=setInterval(tick=()=>{
+    if(!wrong)$('time').textContent=--time;
+    if(time>0&&!wrong)return;
+    $('popTitle').textContent=wrong?'Wrong slot!':'Time’s up!';
+    clearInterval(timer);timer=null;stopMusic();$('len').disabled=false;
+    if(score>best){best=score;try{localStorage.setItem('totemBest'+dur,best)}catch(e){}}
+    $('best').textContent=best;
+    $('msg').textContent=(wrong?'Wrong slot.':'Time’s up.')+' You scored '+score+'.';
+    $('start').textContent='Play again';
+    $('sc').textContent='Score = '+score;
+    $('rank').textContent='Rank = '+[[50,'HT1','High Tier 1 Elite'],[46,'LT1','Low Tier 1'],[42,'HT2','High Tier 2'],[38,'LT2','Low Tier 2'],[34,'HT3','High Tier 3'],[30,'LT3','Low Tier 3'],[25,'HT4','High Tier 4'],[20,'LT4','Low Tier 4'],[15,'HT5','High Tier 5'],[0,'LT5','Low Tier 5']].find(r=>score*30/dur>=r[0]).slice(1).join(': ');
+    $('result').textContent=(times.length?'Average click '+secs(times.reduce((a,b)=>a+b,0)/times.length)+', fastest '+secs(Math.min(...times))+'.':'No totems clicked.');
+    recent=[score+' ('+dur+'s)',...recent].slice(0,5);showRecent();
+    try{localStorage.setItem('totemRecent',JSON.stringify(recent))}catch(e){}
+    $('pop').hidden=false;
+  },1000);
+  spawn();
+};
+spawn();
+$('close').onclick=()=>{$('pop').hidden=true;$('start').focus()};
+let audio=null,loop=null;
+function stopMusic(){clearTimeout(loop);if(audio){audio.close();audio=null}}
+function playMusic(){
+  stopMusic();const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC||!$('music').checked)return;
+  audio=new AC();
+  const F={C:261.63,D:293.66,E:329.63,F:349.23,G:392};
+  const tune='E E F G G F E D C C D E E:1.5 D:.5 D:2 E E F G G F E D C C D E D:1.5 C:.5 C:2'.split(' ');
+  (function phrase(){
+    let t=audio.currentTime+.05;
+    for(const n of tune){
+      const [p,len]=n.split(':'),d=.4*(+len||1),o=audio.createOscillator(),g=audio.createGain();
+      o.type='triangle';o.frequency.value=F[p];
+      g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+d*.95);
+      o.connect(g).connect(audio.destination);o.start(t);o.stop(t+d);t+=d;
+    }
+    loop=setTimeout(phrase,(t-audio.currentTime)*1000);
+  })();
+}
+$('music').onchange=()=>{if(!$('music').checked)stopMusic();else if(timer)playMusic()};
+let recent=[];
+try{const r=JSON.parse(localStorage.getItem('totemRecent'));if(Array.isArray(r))recent=r}catch(e){}
+function showRecent(){$('history').textContent='Last 5 scores: '+(recent.join(', ')||'none yet')}
+showRecent();
+</script>
+</body>
+</html>
